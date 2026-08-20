@@ -1,0 +1,803 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Full-duplex SpeechLM Tutorial</title>
+  <style>
+    :root {
+      --ink: #0a0a0a;
+      --muted: #5f6368;
+      --paper: #ffffff;
+      --soft: #f3f4f6;
+      --line: #d6d8dc;
+      --accent: #002fa7;
+      --accent-soft: #e8eefc;
+      --warning: #c44900;
+      --slide-w: 1600px;
+      --slide-h: 900px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #dfe1e5; }
+    body {
+      font-family: Inter, "Helvetica Neue", Arial, "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+    }
+
+    #stage {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: var(--slide-w);
+      height: var(--slide-h);
+      transform-origin: center center;
+      background: var(--paper);
+      overflow: hidden;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      display: none;
+      padding: 54px 64px 48px;
+      background: var(--paper);
+    }
+    .slide.active { display: block; }
+    .slide::before {
+      content: "";
+      position: absolute;
+      left: 64px;
+      right: 64px;
+      top: 28px;
+      height: 1px;
+      background: var(--line);
+    }
+
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 84px; line-height: 0.98; letter-spacing: -0.045em; font-weight: 620; }
+    h2 { font-size: 43px; line-height: 1.12; letter-spacing: -0.025em; font-weight: 600; }
+    h3 { font-size: 27px; line-height: 1.2; font-weight: 600; }
+    p, li { font-size: 23px; line-height: 1.42; }
+    .small { font-size: 18px; line-height: 1.42; }
+    .micro { font-size: 15px; line-height: 1.3; color: var(--muted); }
+    .muted { color: var(--muted); }
+    .accent { color: var(--accent); }
+    .warning { color: var(--warning); }
+    .mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+    .nowrap { white-space: nowrap; }
+
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+      color: var(--accent);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+    }
+    .kicker::before { content: ""; width: 30px; height: 4px; background: var(--accent); }
+
+    .page-title { max-width: 1420px; }
+    .page-subtitle { margin-top: 14px; color: var(--muted); font-size: 21px; }
+    .page-no {
+      position: absolute;
+      right: 64px;
+      bottom: 24px;
+      font-size: 15px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+    .split-5-7 { display: grid; grid-template-columns: 5fr 7fr; gap: 42px; }
+    .split-7-5 { display: grid; grid-template-columns: 7fr 5fr; gap: 42px; }
+
+    .card {
+      border: 1px solid var(--line);
+      padding: 24px;
+      background: var(--paper);
+    }
+    .card.soft { background: var(--soft); border-color: transparent; }
+    .card.accent-card { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .card .eyebrow { color: var(--accent); font-size: 15px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+    .card.accent-card .eyebrow { color: #fff; opacity: 0.82; }
+    .card h3 { margin-top: 10px; }
+    .card p { margin-top: 12px; }
+
+    .figure {
+      border: 1px solid var(--line);
+      background: #fff;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .figure img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+    .figure.cover img { width: 100%; height: 100%; object-fit: cover; }
+    .figure-caption { margin-top: 8px; font-size: 14px; line-height: 1.3; color: var(--muted); }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 9px; }
+    .chip {
+      border: 1px solid var(--line);
+      padding: 7px 10px;
+      font-size: 15px;
+      line-height: 1;
+      background: #fff;
+    }
+    .chip.blue { border-color: var(--accent); color: var(--accent); }
+
+    .rail {
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      border-top: 1px solid var(--line);
+      padding: 16px 0;
+    }
+    .rail-index { color: var(--accent); font-size: 16px; font-weight: 700; }
+    .rail-title { font-size: 22px; font-weight: 600; }
+    .rail-detail { margin-top: 5px; font-size: 18px; color: var(--muted); }
+    .rail.focus { background: var(--accent); color: #fff; border-top-color: var(--accent); padding: 16px 14px; margin-left: -14px; margin-right: -14px; }
+    .rail.focus .rail-index, .rail.focus .rail-detail { color: #fff; }
+
+    .statement {
+      font-size: 56px;
+      line-height: 1.12;
+      letter-spacing: -0.035em;
+      font-weight: 590;
+    }
+    .statement .mark { color: var(--accent); }
+
+    .interface-bar {
+      display: grid;
+      grid-template-columns: 1fr 70px 1.25fr 70px 1fr;
+      align-items: stretch;
+      margin-top: 56px;
+    }
+    .interface-node { border: 1px solid var(--line); padding: 25px; min-height: 156px; }
+    .interface-node.focus { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .interface-arrow { display: flex; align-items: center; justify-content: center; font-size: 34px; color: var(--accent); }
+    .interface-label { font-size: 15px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+    .interface-node p { margin-top: 10px; font-size: 20px; }
+
+    .metric { border-top: 5px solid var(--accent); padding-top: 12px; }
+    .metric .value { font-size: 38px; font-weight: 650; letter-spacing: -0.025em; }
+    .metric .label { margin-top: 5px; font-size: 16px; color: var(--muted); }
+
+    .comparison-axis {
+      display: grid;
+      grid-template-columns: 260px 1fr 1fr;
+      border-top: 1px solid var(--ink);
+      border-left: 1px solid var(--line);
+      margin-top: 38px;
+    }
+    .comparison-axis > div { padding: 18px 20px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .comparison-axis .axis-head { background: var(--soft); font-size: 16px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
+    .comparison-axis .row-head { font-size: 18px; font-weight: 650; }
+    .comparison-axis .cell { font-size: 19px; line-height: 1.35; }
+    .comparison-axis .focus { color: var(--accent); font-weight: 650; }
+
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 28px; }
+    th, td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 14px 12px; vertical-align: top; text-align: left; }
+    th:last-child, td:last-child { border-right: 0; }
+    th { font-size: 17px; background: var(--soft); font-weight: 700; }
+    td { font-size: 16px; line-height: 1.28; }
+    th:first-child, td:first-child { width: 150px; font-weight: 650; }
+    .yes { color: var(--accent); font-weight: 700; }
+    .no { color: var(--warning); font-weight: 700; }
+
+    .source-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 24px; }
+    .source-panel { min-width: 0; }
+    .source-panel .figure { height: 505px; padding: 8px; }
+    .source-panel h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+    .source-panel h3 span { color: var(--muted); font-size: 16px; font-weight: 500; }
+
+    .decoder-grid { display: grid; grid-template-columns: 4fr 8fr; gap: 30px; margin-top: 24px; }
+    .decoder-panel { min-width: 0; }
+    .decoder-panel h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; }
+    .decoder-panel h3 span { color: var(--muted); font-size: 16px; font-weight: 500; }
+    .decoder-panel .figure { height: 402px; padding: 10px; }
+    .cosyvoice-figures { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; margin-top: 12px; align-items: stretch; }
+    .cosyvoice-figures .figure { height: 290px; padding: 8px; }
+    .decoder-callout { margin-top: 10px; padding: 10px 14px; border-left: 4px solid var(--accent); background: var(--accent-soft); font-size: 17px; line-height: 1.35; }
+    .timeline-note { margin-top: 9px; font-size: 15px; line-height: 1.35; color: var(--muted); }
+    .decoder-path { margin-top: 14px; border-top: 3px solid var(--accent); padding-top: 11px; font-size: 18px; line-height: 1.35; }
+
+    .training-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 34px; margin-top: 24px; }
+    .training-stages { display: grid; gap: 10px; }
+    .training-stage { display: grid; grid-template-columns: 58px 1fr; border-top: 1px solid var(--line); padding-top: 10px; }
+    .training-stage .n { color: var(--accent); font-size: 21px; font-weight: 700; }
+    .training-stage h3 { font-size: 21px; }
+    .training-stage p { margin-top: 3px; color: var(--muted); font-size: 16px; line-height: 1.3; }
+    .training-figure { height: 370px; padding: 8px; }
+
+    .eval-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-top: 38px; }
+    .eval-grid .card { min-height: 250px; padding: 19px; }
+    .eval-grid .card h3 { font-size: 22px; }
+    .eval-grid .card p { font-size: 17px; line-height: 1.38; }
+    .eval-number { color: var(--accent); font-size: 18px; font-weight: 700; }
+    [data-slide-id="evaluation-overview"] .page-title { font-size: 52px; }
+    [data-slide-id="evaluation-overview"] .page-subtitle { font-size: 24px; }
+    [data-slide-id="evaluation-overview"] .eval-grid { grid-template-columns: repeat(4, 1fr); gap: 22px; margin-top: 34px; }
+    [data-slide-id="evaluation-overview"] .eval-grid .card { min-height: 310px; padding: 24px; }
+    [data-slide-id="evaluation-overview"] .eval-grid .card h3 { font-size: 27px; }
+    [data-slide-id="evaluation-overview"] .eval-grid .card p { font-size: 20px; line-height: 1.42; }
+    .eval-overview-principles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; margin-top: 30px; }
+    .eval-overview-principles > div { border-top: 3px solid var(--accent); padding-top: 10px; }
+    .eval-overview-principles strong { display: block; color: var(--accent); font-size: 17px; }
+    .eval-overview-principles span { display: block; margin-top: 5px; font-size: 17px; line-height: 1.35; color: var(--muted); }
+    .eval-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 28px; }
+    .eval-layout .card { min-height: 220px; }
+    .eval-layout .card h3 { font-size: 23px; }
+    .eval-layout .card p { font-size: 18px; line-height: 1.4; }
+    .eval-layout .card ul { margin: 12px 0 0; padding-left: 22px; }
+    .eval-layout .card li { font-size: 18px; line-height: 1.38; margin-bottom: 7px; }
+    .eval-table { margin-top: 28px; }
+    .eval-table th, .eval-table td { padding: 16px 14px; }
+    .eval-table th { font-size: 18px; }
+    .eval-table td { font-size: 19px; line-height: 1.4; }
+    .eval-table th:first-child, .eval-table td:first-child { width: 205px; }
+    .fdb-behavior-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 30px; }
+    .fdb-behavior-strip > div { border-top: 3px solid var(--accent); padding-top: 12px; }
+    .fdb-behavior-strip strong { display: block; color: var(--accent); font-size: 18px; }
+    .fdb-behavior-strip span { display: block; margin-top: 7px; font-size: 17px; line-height: 1.35; color: var(--muted); }
+    .eval-tag { display: inline-block; margin-top: 12px; padding: 5px 8px; border: 1px solid var(--accent); color: var(--accent); font-size: 14px; }
+    .eval-source { position: absolute; left: 64px; right: 64px; bottom: 49px; font-size: 14px; line-height: 1.3; color: var(--muted); }
+
+    .aside-note {
+      border-left: 5px solid var(--accent);
+      padding: 14px 18px;
+      background: var(--accent-soft);
+      font-size: 20px;
+      line-height: 1.4;
+    }
+
+    .notes { display: none; }
+    #notes-panel {
+      position: fixed;
+      z-index: 20;
+      right: 18px;
+      top: 18px;
+      width: min(520px, 40vw);
+      max-height: calc(100vh - 36px);
+      overflow: auto;
+      display: none;
+      padding: 22px;
+      color: #fff;
+      background: rgba(10, 10, 10, 0.94);
+      border: 1px solid #3f3f3f;
+    }
+    #notes-panel.visible { display: block; }
+    #notes-panel h3 { font-size: 18px; color: #9eb9ff; margin-bottom: 12px; }
+    #notes-panel p, #notes-panel li { font-size: 15px; line-height: 1.45; }
+    #notes-panel ul { margin: 8px 0 16px; padding-left: 20px; }
+
+    #controls {
+      position: fixed;
+      z-index: 30;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      background: rgba(10, 10, 10, 0.82);
+    }
+    #controls button {
+      border: 0;
+      background: transparent;
+      color: #fff;
+      padding: 5px 9px;
+      font: inherit;
+      cursor: pointer;
+    }
+    #counter { min-width: 76px; text-align: center; color: #fff; font-size: 13px; }
+    #progress { position: fixed; z-index: 29; left: 0; bottom: 0; height: 4px; background: var(--accent); transition: width 180ms ease; }
+
+    #overview {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: none;
+      grid-template-columns: repeat(4, minmax(220px, 1fr));
+      gap: 16px;
+      padding: 26px;
+      overflow: auto;
+      background: #dfe1e5;
+    }
+    #overview.visible { display: grid; }
+    .overview-item {
+      min-height: 130px;
+      border: 1px solid #b8bbc2;
+      padding: 16px;
+      background: #fff;
+      cursor: pointer;
+    }
+    .overview-item strong { display: block; color: var(--accent); font-size: 14px; margin-bottom: 10px; }
+    .overview-item span { font-size: 18px; line-height: 1.3; }
+
+    /* Slide-specific layouts */
+    .s-cover { padding-top: 118px; }
+    .s-cover::before { background: var(--ink); }
+    .cover-meta { position: absolute; top: 52px; left: 64px; font-size: 16px; letter-spacing: 0.08em; }
+    .cover-title { margin-top: 148px; max-width: 760px; }
+    .cover-sub { margin-top: 28px; font-size: 25px; color: var(--muted); }
+    .cover-focus { position: absolute; left: 64px; bottom: 92px; display: flex; gap: 12px; }
+
+    .s2-layout { display: grid; grid-template-columns: 5fr 7fr; gap: 36px; margin-top: 30px; }
+    .s2-demo { height: 272px; }
+    .s2-timelines { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; margin-top: 22px; }
+    .timeline-card { min-width: 0; }
+    .timeline-card .figure { height: 190px; padding: 14px; }
+    .timeline-card .figure img { width: 100%; height: 100%; }
+    .timeline-card h3 { font-size: 28px; }
+    .timeline-card .micro { font-size: 17px; }
+    .timeline-note { font-size: 16px; }
+
+    .s3-layout { display: grid; grid-template-columns: 8fr 4fr; gap: 38px; margin-top: 30px; }
+    .s3-layout .figure { height: 680px; padding: 8px; }
+
+    .s5-layout { display: grid; grid-template-columns: 7fr 5fr; gap: 36px; margin-top: 28px; }
+    .s5-layout .figure { height: 445px; padding: 10px; }
+
+    .s6-layout { display: grid; grid-template-columns: 5fr 7fr; gap: 34px; margin-top: 26px; }
+    .s6-layout .figure { height: 666px; padding: 6px; }
+
+    .s8-layout, .s9-layout { display: grid; grid-template-columns: 4fr 8fr; gap: 38px; margin-top: 22px; }
+    .s8-layout .figure { height: 604px; padding: 6px; }
+    .s9-layout .figure { height: 560px; padding: 6px; }
+
+    .takeaway-list { margin-top: 52px; display: grid; gap: 18px; }
+    .takeaway-row { display: grid; grid-template-columns: 70px 1fr; align-items: start; border-top: 1px solid var(--line); padding-top: 17px; }
+    .takeaway-row .n { color: var(--accent); font-size: 31px; font-weight: 700; }
+    .takeaway-row h3 { font-size: 28px; }
+    .takeaway-row p { margin-top: 6px; font-size: 19px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main id="stage" aria-label="Full-duplex SpeechLM tutorial">
+
+    <!-- Slide 01: Cover -->
+    <section class="slide s-cover active" data-slide-id="cover" aria-label="封面">
+      <div class="cover-meta">TUTORIAL · SPEECHLM</div>
+      <div class="cover-title">
+        <h1>Full-duplex<br />SpeechLM</h1>
+        <p class="cover-sub">从交互协议到语音表征</p>
+      </div>
+      <div class="cover-focus">
+        <span class="chip blue">输入接口</span>
+        <span class="chip blue">输出接口</span>
+        <span class="chip blue">生成机制</span>
+      </div>
+      <span class="page-no">01</span>
+      <aside class="notes">
+        <h3>目的</h3><p>建立 tutorial 的三层观察框架。</p>
+        <h3>讲述要点</h3><ul><li>Full-duplex 首先是交互协议问题。</li><li>模型比较不能停留在“端到端”或“codec-free”标签。</li><li>后半部分依次定位输入接口、输出接口与生成机制。</li></ul>
+        <h3>转场</h3><p>先从 AI 电话中最直观的失败模式开始。</p>
+      </aside>
+    </section>
+
+    <!-- Slide 02: Motivation -->
+    <section class="slide" data-slide-id="fast-is-not-interactive" aria-label="快不等于会交互">
+      <div class="kicker">Motivation</div>
+      <h2 class="page-title">从 AI 电话开始：快，并不等于会交互</h2>
+      <div class="s2-layout">
+        <div>
+          <div class="card accent-card">
+            <div class="eyebrow">核心问题</div>
+            <h3>输出期间，新输入能否进入当前推理？</h3>
+            <p class="small">首包 latency 只描述响应启动速度，不定义对话协议。</p>
+          </div>
+          <div class="rail"><div class="rail-index">01</div><div><div class="rail-title">暂停与反馈语</div><div class="rail-detail">silence 与 backchannel 都是可学习的对话行为。</div></div></div>
+          <div class="rail"><div class="rail-index">02</div><div><div class="rail-title">重叠与打断</div><div class="rail-detail">用户新语音需要改变继续、停止或让位的决策。</div></div></div>
+        </div>
+        <div>
+          <div class="figure cover s2-demo"><img src="assets/02-demo.png" alt="AI 电话应用示例截图" /></div>
+        </div>
+      </div>
+      <div class="s2-timelines">
+        <div class="timeline-card"><h3>Half-duplex</h3><p class="micro">轮次化流水线</p><div class="figure"><img src="assets/02-half-duplex.png" alt="Half-duplex 时间轴" /></div><p class="timeline-note">用户说完后才触发 ASR → LLM → TTS；输出期间的新输入通常不改变当前回复。</p></div>
+        <div class="timeline-card"><h3>Full-duplex</h3><p class="micro">持续共享时间轴</p><div class="figure"><img src="assets/02-full-duplex.png" alt="全双工时间轴" /></div><p class="timeline-note">生成语音时仍持续接收用户输入；新输入可以让模型继续、停止或让位，silence、backchannel、overlap 都是行为对象。</p></div>
+      </div>
+      <span class="page-no">02</span>
+      <aside class="notes"><h3>目的</h3><p>把低 latency 与 Full-duplex 分开。</p><h3>讲述要点</h3><ul><li>半双工系统可以很快，但输出开始后仍冻结当前回复。</li><li>Full-duplex 要求用户流在模型输出期间继续参与决策。</li><li>停顿、反馈语、重叠和打断都要进入建模对象。</li></ul><h3>转场</h3><p>接着把这一行为要求定位到 SpeechLM 架构。</p></aside>
+    </section>
+
+    <!-- Slide 03: Architecture -->
+    <section class="slide" data-slide-id="speechlm-architecture" aria-label="SpeechLM 架构">
+      <div class="kicker">Architecture</div>
+      <h2 class="page-title">SpeechLM 架构：三个需要分别定位的边界</h2>
+      <div class="s3-layout">
+        <div><div class="figure"><img src="assets/03-speechlm-architecture.png" alt="SpeechLM 原始架构图" /></div></div>
+        <div>
+          <div class="rail focus"><div class="rail-index">A</div><div><div class="rail-title">输入表征</div><div class="rail-detail">LLM 接收什么</div></div></div>
+          <div class="rail"><div class="rail-index">B</div><div><div class="rail-title">时间轴组织</div><div class="rail-detail">输入流与输出流如何共享上下文。</div></div></div>
+          <div class="rail"><div class="rail-index">C</div><div><div class="rail-title">输出生成</div><div class="rail-detail">核心模型预测什么，声学模块生成什么。</div></div></div>
+        </div>
+      </div>
+      <span class="page-no">03</span>
+      <aside class="notes"><h3>目的</h3><p>建立全文的架构坐标，并交代本节的叙述顺序。</p><h3>讲述要点</h3><ul><li>输入表征、时间组织、输出生成是三个独立问题。</li><li>“离散”“连续”“diffusion”可能分别落在不同接口。</li><li>本节先定位 LLM 接收的输入对象，再解释多流如何共享时间轴，最后追踪核心模型预测对象与声学 decoder。</li></ul><h3>转场</h3><p>先从输入侧开始：Moshi 与 SALMONN-omni 分别采用多码本 token 与 continuous speech embedding。</p></aside>
+    </section>
+
+    <!-- Slide 04: Duplex forms -->
+    <section class="slide" data-slide-id="duplex-forms" aria-label="全双工实现形式">
+      <div class="kicker">Interaction protocol</div>
+      <h2 class="page-title">Full-duplex 的三种实现位置</h2>
+      <div class="grid-3" style="margin-top: 72px;">
+        <div class="card accent-card"><div class="eyebrow">External</div><h3>外部对话管理器</h3><p>VAD 或 controller 调度仍按轮次工作的 SpeechLM。</p></div>
+        <div class="card"><div class="eyebrow">TDM</div><h3>Time-Division Multiplexing</h3><p>多条逻辑流交错为一条 autoregressive sequence。</p></div>
+        <div class="card"><div class="eyebrow">CDM</div><h3>Channel-Division Multiplexing</h3><p>用户流与模型流保留为并行 channel。</p></div>
+      </div>
+      <div class="aside-note" style="margin-top: 42px;">这三类区分的是对话状态与时间轴由谁维护，不直接规定语音必须采用哪种表示。</div>
+      <span class="page-no">04</span>
+      <aside class="notes"><h3>目的</h3><p>给 Full-duplex 实现位置建立分类。</p><h3>讲述要点</h3><ul><li>外部 controller 可以让系统持续监听，但核心模型仍可能轮次化。</li><li>TDM 复用单序列 autoregressive 建模。</li><li>CDM 在显式并行 channel 上建模重叠。</li></ul><h3>转场</h3><p>先看模型外控制的边界。</p></aside>
+    </section>
+
+    <!-- Slide 05: External controller -->
+    <section class="slide" data-slide-id="external-controller" aria-label="外部对话管理器">
+      <div class="kicker">External control</div>
+      <h2 class="page-title">外部对话管理器：Full-duplex 行为位于模型之外</h2>
+      <div class="s5-layout">
+        <div><div class="figure"><img src="assets/05-external-controller.png" alt="外部对话控制模块原始图" /></div></div>
+        <div>
+          <div class="rail"><div class="rail-index">I</div><div><div class="rail-title">数据路径</div><div class="rail-detail">用户音频 → VAD / turn-taking predictor → SpeechLM → TTS</div></div></div>
+          <div class="rail"><div class="rail-index">II</div><div><div class="rail-title">决策边界</div><div class="rail-detail">controller 决定何时开始、停止或打断输出。</div></div></div>
+          <div class="rail"><div class="rail-index">III</div><div><div class="rail-title">系统代价</div><div class="rail-detail">controller 的判断误差会传递给后续模块。</div></div></div>
+        </div>
+      </div>
+      <span class="page-no">05</span>
+      <aside class="notes"><h3>目的</h3><p>说明“持续监听”不自动等于模型层 Full-duplex。</p><h3>讲述要点</h3><ul><li>controller 可以实现 barge-in。</li><li>核心 SpeechLM 仍可能在完整轮次上推理。</li><li>行为边界与语音表示边界要分别讨论。</li></ul><h3>转场</h3><p>模型内部控制则把多流时间关系纳入模型。</p></aside>
+    </section>
+
+    <!-- Slide 06: Internal control -->
+    <section class="slide" data-slide-id="internal-control" aria-label="模型内部控制对话管理">
+      <div class="kicker">Model-internal control</div>
+      <h2 class="page-title">模型内部控制对话状态：TDM 与 CDM</h2>
+      <div class="s6-layout">
+        <div>
+          <div class="rail"><div class="rail-index">CDM</div><div><div class="rail-title">通道复用（channel multiplexing）</div><div class="rail-detail">右图 (b)：用户流与模型流保留为并行 channel，在共同时间网格上建模。</div></div></div>
+          <div class="rail"><div class="rail-index">TDM</div><div><div class="rail-title">时分复用（time-division multiplexing）</div><div class="rail-detail">右图 (c,d)：多流交错为单序列；(c) 按 chunk 交错，(d) 由 SLM 控制 listening / speaking 切换。</div></div></div>
+          <div class="aside-note" style="margin-top: 34px;">这里比较的是时间轴组织，不是输入或输出表征。</div>
+        </div>
+        <div><div class="figure"><img src="assets/06-internal-duplex.png" alt="Full-duplex 对话模型多流组织原始图" /></div><div class="figure-caption">原论文多流组织图截图。</div></div>
+      </div>
+      <span class="page-no">06</span>
+      <aside class="notes"><h3>目的</h3><p>把模型内部的两类时间组织说清，并与右图 Figure 6 的子图对应起来。</p><h3>讲述要点</h3><ul><li>先看通道复用：右图 (b) 保留用户流与模型流两个并行 channel，在同一时间网格上建模。</li><li>再看时分复用：右图 (c,d) 将多流交错为单序列；(c) 以 chunk 组织，(d) 由 SLM 控制 listening 与 speaking 的切换。</li><li>两种方法都能表示多条逻辑流，但条件可见性、序列组织与控制边界不同。</li></ul><h3>转场</h3><p>时间轴确定后，再回到核心模型的输入、输出与生成接口。</p></aside>
+    </section>
+
+    <!-- Slide 07: Representation axes -->
+    <section class="slide" data-slide-id="representation-axes" aria-label="输入侧与输出侧表征">
+      <div class="kicker">Analytical frame</div>
+      <h2 class="page-title">输入侧与输出侧的表征形式</h2>
+      <p class="page-subtitle">时间轴回答“何时进入推理”；接口表征回答“以什么对象进入和离开核心模型”。</p>
+      <div class="interface-bar">
+        <div class="interface-node"><div class="interface-label">Input interface</div><h3 style="margin-top: 12px;">LLM 接收什么</h3><p>离散 token 或连续 embedding</p></div>
+        <div class="interface-arrow">→</div>
+        <div class="interface-node"><div class="interface-label accent">Core model</div><h3 style="margin-top: 12px;">时间轴组织</h3><p>输入流与输出流如何共享上下文。</p></div>
+        <div class="interface-arrow">→</div>
+        <div class="interface-node focus"><div class="interface-label">Output interface</div><h3 style="margin-top: 12px;">核心模型预测什么</h3><p>token、hidden embedding 或其他条件</p></div>
+      </div>
+      <div class="grid-3" style="margin-top: 46px;">
+        <div class="metric"><div class="value">表示</div><div class="label">discrete / continuous</div></div>
+        <div class="metric"><div class="value">行为</div><div class="label">half-duplex / Full-duplex</div></div>
+        <div class="metric"><div class="value">生成</div><div class="label">autoregressive / diffusion / flow matching</div></div>
+      </div>
+      <span class="page-no">07</span>
+      <aside class="notes"><h3>目的</h3><p>在时间轴讨论之后，重新固定接口边界，转入核心模型预测对象。</p><h3>讲述要点</h3><ul><li>前面的输入页已经回答“LLM 接收什么”，时间轴部分回答“输入流与输出流如何共享上下文”。</li><li>现在只需追踪核心模型向声学模块交付的对象：Moshi 交付多码本 codec token，SALMONN-omni 交付 hidden condition。</li><li>接口是跨系统可定位的共同边界；discrete、continuous 与 flow matching 必须标注其所在模块，不能作为整套系统的同义标签。</li></ul><h3>转场</h3><p>接下来进入输出侧：先看核心模型输出，再看两种 streaming decoder 如何恢复 waveform。</p></aside>
+    </section>
+
+    <!-- Slide 08: Mimi -->
+    <section class="slide" data-slide-id="moshi-mimi" aria-label="Moshi 的 Mimi 离散输入">
+      <div class="kicker">Input · Discrete</div>
+      <h2 class="page-title">Moshi：Mimi 将波形映射为 split-RVQ 多码本 token</h2>
+      <div class="s8-layout">
+        <div>
+          <div class="chips"><span class="chip blue">12.5 Hz</span><span class="chip blue">8 codebooks / frame</span><span class="chip">1 semantic + 7 acoustic</span></div>
+          <div class="rail"><div class="rail-index">01</div><div><div class="rail-title">semantic VQ</div><div class="rail-detail">独立 VQ 通过 WavLM distillation 获得 phonetic supervision。</div></div></div>
+          <div class="rail"><div class="rail-index">02</div><div><div class="rail-title">acoustic RVQ</div><div class="rail-detail">并行的 7 层 RVQ 编码声学重建信息；两支输出相加后送入 decoder。</div></div></div>
+          <div class="rail"><div class="rail-index">03</div><div><div class="rail-title">LLM 接口</div><div class="rail-detail">Temporal Transformer 接收每个时间帧的 codebook id。</div></div></div>
+          <div class="aside-note" style="margin-top: 25px;">离散性位于 LLM 输入接口；可保留的信息受 codec 训练目标与码本容量约束。</div>
+        </div>
+        <div><div class="figure"><img src="assets/08-mimi-figure2.png" alt="Mimi 架构与训练 Figure 2" /></div><div class="figure-caption">Moshi, Figure 2：Mimi 的 neural encoder、split RVQ、WavLM distillation 与 decoder。</div></div>
+      </div>
+      <span class="page-no">08</span>
+      <aside class="notes"><h3>讲稿</h3><p>这一页先把三个容易混淆的概念分开。WavLM 是 self-supervised speech representation model。它从 waveform 中学习随时间变化的连续表示，通常包含较强的 phonetic 与 linguistic structure。在 Mimi 中，WavLM 只在训练期作为 teacher：论文将其 50 Hz embedding 池化到 Mimi 的 12.5 Hz，并用 cosine distance 监督 semantic quantizer。运行时不需要 WavLM，也不会把 WavLM embedding 直接送入 Moshi。</p><p>VQ，也就是 vector quantization，是把一个连续向量映射到 codebook 中最近的 prototype，并用 prototype 的离散 index 表示该时间帧。RVQ 是 residual vector quantization：第一层先量化输入，后一层不再量化原向量，而是量化前一层未解释的 residual。多层 index 叠加后，可以逐步提高重建精度。</p><p>Mimi 使用 split RVQ，是因为把语义蒸馏和声学重建都压在同一条 RVQ 链上会产生冲突。它将两条支路并行设置：一条是受 WavLM 蒸馏的单层 semantic VQ，另一条是 7 层 acoustic RVQ。两条支路的连续量化输出相加后共同参与 waveform reconstruction；送入 Moshi 的则是每个时间帧的 1 个 semantic token 与 7 个 acoustic token。这里的关键不是“第一个 RVQ 层更语义”，而是 semantic VQ 已从 acoustic residual chain 中分离出来。</p><h3>转场</h3><p>SALMONN-omni 不把语音量化成 audio codebook id，而是训练一个 streaming encoder，将连续 speech embedding 对齐到 LLM 输入空间。</p></aside>
+    </section>
+
+    <!-- Slide 09: SALMONN-omni -->
+    <section class="slide" data-slide-id="salmonn-codec-free" aria-label="SALMONN-omni 的连续接口">
+      <div class="kicker">Input · Continuous</div>
+      <h2 class="page-title">SALMONN-omni：Mamba encoder 将 streaming speech 映射为连续 LLM 输入</h2>
+      <div class="s9-layout">
+        <div>
+          <div class="rail"><div class="rail-index">01</div><div><div class="rail-title">streaming features</div><div class="rail-detail">100 Hz log-Mel → convolutional downsampling → 25 Hz frame sequence</div></div></div>
+          <div class="rail"><div class="rail-index">02</div><div><div class="rail-title">causal Mamba encoder</div><div class="rail-detail">32-layer Mamba 在 recurrent state 上累计历史上下文。</div></div></div>
+          <div class="rail"><div class="rail-index">03</div><div><div class="rail-title">Whisper distillation</div><div class="rail-detail">以 Whisper-large-v3 encoder feature 为 teacher，使用 L1 loss 训练 streaming encoder。</div></div></div>
+          <div class="rail"><div class="rail-index">04</div><div><div class="rail-title">LLM interface</div><div class="rail-detail">continuous speech embedding → MLP connector → LLM embedding space</div></div></div>
+          <div class="aside-note" style="margin-top: 20px;">Whisper 是训练期 teacher；运行时输入仍是 streaming acoustic feature，而非 transcript。</div>
+        </div>
+        <div><div class="figure"><img src="assets/09-salmonn-figure1.png" alt="SALMONN-omni 架构 Figure 1" /></div><div class="figure-caption">SALMONN-omni, Figure 1：environment stream、assistant stream、LLM 与 streaming synthesizer。</div></div>
+      </div>
+      <span class="page-no">09</span>
+      <aside class="notes"><h3>讲稿</h3><p>SALMONN-omni 的输入侧核心是一个 causal Mamba streaming speech encoder。waveform 先转成 100 Hz log-Mel feature，经 convolutional downsampling 与相邻帧组合得到 25 Hz 序列，再由 32-layer Mamba 编码。Mamba 属于 state-space sequence model；在这里重要的不是其内部公式，而是它可以用 recurrent state 增量处理新到达的 speech frame。</p><p>这个 encoder 不是通过 transcript supervision 训练成 ASR。论文使用 Whisper-large-v3 encoder 作为 teacher，以 L1 loss 让 Mamba 输出逼近 teacher feature，训练完成后冻结 speech encoder。Whisper 可以在训练时看到完整语音，而 student 必须 causal streaming，因此蒸馏建立的是 feature-level alignment，并不等于 student 完整复制了 teacher 的非因果表示。</p><p>运行时，Mamba 输出 continuous speech embedding，经 MLP connector 映射到 LLM embedding space。LLM 接收的是连续向量序列，不是 transcript，也不是 neural codec 的 codebook index。这正是它与上一页 Mimi token interface 的直接差异。</p><h3>转场</h3><p>输入侧已经确定，接下来先解释这些流如何在同一时间轴上被组织，再回到核心模型预测什么。</p></aside>
+    </section>
+
+    <!-- Slide 10: Streaming decoders -->
+    <section class="slide" data-slide-id="streaming-decoders" aria-label="Mimi 与 CosyVoice 2 streaming decoder">
+      <div class="kicker">Output · Streaming synthesis</div>
+      <h2 class="page-title">输出路径：Mimi neural decoder 与 CosyVoice 2-based streaming synthesizer</h2>
+      <div class="decoder-grid">
+        <div class="decoder-panel">
+          <h3>Moshi <span>Mimi decoder</span></h3>
+          <div class="figure"><img src="assets/10-mimi-decoder.png" alt="Mimi Figure 2 中的 neural decoder" /></div>
+          <div class="figure-caption">Moshi, Figure 2 局部：量化表示经 Transformer 与 causal convolutional decoder 重建 waveform。</div>
+          <div class="decoder-path">8 codebook token / frame → quantized embedding → neural decoder → waveform</div>
+        </div>
+        <div class="decoder-panel">
+          <h3>SALMONN-omni <span>CosyVoice 2-based synthesizer</span></h3>
+          <div class="cosyvoice-figures"><div class="figure"><img src="assets/10-cosyvoice2-figure1.png" alt="CosyVoice 2 Figure 1 架构" /></div><div class="figure"><img src="assets/10-cosyvoice2-streaming.png" alt="CosyVoice 2 Figure 2 streaming mode" /></div></div>
+          <div class="figure-caption">CosyVoice 2, Figure 1–2：text-speech LM、chunk-aware flow matching 与 streaming mode 的混合序列。</div>
+          <div class="decoder-callout">SALMONN-omni 用 LLM 第 24 层的 hidden embedding 替代图中的 Text Token，保留 CosyVoice 2 的 streaming speech-token 与 acoustic synthesis 路径。</div>
+          <div class="decoder-path">LLM hidden embedding → semantic speech token → chunk-aware flow matching → Mel → vocoder</div>
+        </div>
+      </div>
+      <span class="page-no">10</span>
+      <aside class="notes"><h3>讲稿</h3><p>两套系统的 streaming synthesis 不是同一种接口。Moshi 的 Temporal/Depth Transformer 直接预测 Mimi 的多码本 token；把这些 codebook embedding 合并后，Mimi 自身的 neural decoder 通过 Transformer 与 causal convolutional decoder 重建 waveform。codec 同时定义 LLM 的输出 vocabulary 与最终 waveform reconstruction path。</p><p>SALMONN-omni 不要求 LLM 直接预测 codec token。它使用 LLM 第 24 层的 hidden embedding 作为 CosyVoice2-based streaming synthesizer 的条件，替代 CosyVoice 2 图中由 Text Token 提供的条件。该 synthesizer 仍沿用 streaming speech-token 序列与 chunk-aware causal flow matching，最后由 vocoder 恢复 waveform。</p><p>右侧上图是 CosyVoice 2 的整体架构，下图是原论文 Figure 2 的 streaming mode。streaming mode 将少量 text token、filling token 与 speech token 按预定义比例交错，持续生成 speech token。SALMONN-omni 的差异在于，这个条件位置由第 24 层 hidden embedding 供给，而不是文本 token。</p><h3>转场</h3><p>架构接口之外，两者形成 Full-duplex 能力的训练路径也不同。</p></aside>
+    </section>
+
+    <!-- Slide 11: Training comparison -->
+    <section class="slide" data-slide-id="training-comparison" aria-label="Moshi 与 SALMONN-omni 训练流程对比">
+      <div class="kicker">Training strategy</div>
+      <h2 class="page-title">训练路径：Moshi 逐级学习多流对话，SALMONN-omni 分阶段建立接口与行为</h2>
+      <div class="training-grid">
+        <div>
+          <h3 style="margin-bottom: 14px;">Moshi <span class="micro">论文 Table 1 / Section 4</span></h3>
+          <div class="training-stages">
+            <div class="training-stage"><div class="n">01</div><div><h3>unsupervised pre-training</h3><p>以 Helium 初始化 Temporal Transformer；在单流 speech-text 与 text batch 上训练。</p></div></div>
+            <div class="training-stage"><div class="n">02</div><div><h3>simulated multi-stream post-training</h3><p>基于 diarization 构造双流数据，学习并发 speech stream 的联合建模。</p></div></div>
+            <div class="training-stage"><div class="n">03</div><div><h3>Fisher fine-tuning</h3><p>在真实双通道电话对话上获得 Full-duplex conversation capability。</p></div></div>
+            <div class="training-stage"><div class="n">04</div><div><h3>instruction fine-tuning</h3><p>在 synthetic interaction script 构造的语音对话上学习 assistant behavior。</p></div></div>
+          </div>
+        </div>
+        <div>
+          <h3 style="margin-bottom: 14px;">SALMONN-omni <span class="micro">论文 Figure 3</span></h3>
+          <div class="figure training-figure"><img src="assets/11-salmonn-training-figure3.png" alt="SALMONN-omni 三阶段训练流程 Figure 3" /></div>
+          <div class="figure-caption">Stage 1 连接 encoder；Stage 2 连接 synthesizer；Stage 3 以 DPO 优化 Full-duplex interaction behavior。</div>
+          <div class="chips" style="margin-top: 16px;"><span class="chip">frozen speech encoder</span><span class="chip">frozen LLM backbone</span><span class="chip blue">adapter + LoRA + synthesizer</span></div>
+        </div>
+      </div>
+      <div class="aside-note" style="position: absolute; left: 64px; right: 64px; bottom: 82px;">对比重点：Moshi 逐步改变训练数据的 interaction structure；SALMONN-omni 逐步增加可训练连接模块与 behavior objective。</div>
+      <span class="page-no">11</span>
+      <aside class="notes"><h3>讲稿</h3><p>Moshi 的四个阶段主要改变训练数据中的交互结构。第一阶段在 unsupervised audio 与 text batch 上建立 speech-text foundation；第二阶段根据 diarization 从单流音频构造 simulated multi-stream；第三阶段用 Fisher 的真实双通道电话语料 fine-tune Full-duplex capability；第四阶段用 synthetic interaction script 生成的语音对话进行 instruction fine-tuning，使模型表现为可交互的 assistant。</p><p>SALMONN-omni 的三阶段训练则围绕模块连接展开。Stage 1 冻结 speech encoder 与 LLM backbone，训练 encoder adapter 与 LoRA，以 ASR 和 spoken QA 等任务建立 speech-to-LLM alignment。Stage 2 加入 streaming synthesizer，训练两侧 adapter、LoRA 与 synthesizer，使 hidden embedding 能生成语音。Stage 3 保持相同架构，以 preference pair 进行 DPO，针对 barge-in、backchannel 等 Full-duplex behavior 调整 text decision，同时继续 speech generation objective。</p><p>因此两者的差异不只是阶段数。Moshi 从单流建模逐步进入真实多流对话；SALMONN-omni 依托预训练且冻结的 speech encoder 与 LLM，逐步学习连接、合成与 interaction preference。这是训练策略的差异，不直接等价于模型能力或效果优劣。</p><h3>转场</h3><p>最后把这部分 tutorial 收束为三条阅读原则。</p></aside>
+    </section>
+
+     <!-- Slide 12: Evaluation overview -->
+     <section class="slide" data-slide-id="evaluation-overview" aria-label="Full-duplex 模型评估总览">
+       <div class="kicker">Evaluation</div>
+       <h2 class="page-title">评估 Full-duplex model：单项能力之外，还要测交互时序</h2>
+       <p class="page-subtitle">单项任务回答“会不会”，交互评测回答“何时说、何时停、是否让位”。四个层级应分开报告，不能压成一个总分。</p>
+       <div class="eval-grid">
+         <div class="card"><div class="eval-number">01</div><h3>语音能力</h3><p>ASR、TTS 的可懂度，voice clone 的说话人相似度，以及生成语音的自然度。</p></div>
+         <div class="card"><div class="eval-number">02</div><h3>语义能力</h3><p>从语音问题中得到正确答案，分别评估 speech-to-text 与 speech-to-speech。</p></div>
+         <div class="card"><div class="eval-number">03</div><h3>响应时间</h3><p>从输入到首个可感知输出单元的时间，而不是完整回答时长。</p></div>
+         <div class="card"><div class="eval-number">04</div><h3>交互能力</h3><p>通过 Full-Duplex-Bench 测试 pause、backchannel、turn-taking、interruption 与 overlap。</p></div>
+       </div>
+       <div class="eval-overview-principles">
+         <div><strong>声音</strong><span>是否清晰、自然，并保持目标说话人特征。</span></div>
+         <div><strong>理解</strong><span>是否理解语音输入，并给出正确答案。</span></div>
+         <div><strong>时序</strong><span>何时开始说，何时停止，何时恢复。</span></div>
+         <div><strong>交互</strong><span>是否接话、让位，并处理语音重叠。</span></div>
+       </div>
+       <span class="page-no">12</span>
+       <aside class="notes"><h3>目的</h3><p>说明为什么 full-duplex model 不能只用 WER 或 QA 分数评价。</p><h3>讲述要点</h3><ul><li>ASR、TTS、voice clone 是基础接口能力；Speech QA 是语义能力；MOS 与交互 benchmark 分别测质量和时序行为。</li><li>这些指标互不替代。一个模型可以回答正确但响应过晚，也可以很自然但频繁抢话。</li><li>后面五页依次说明数据集与评测方法。</li></ul></aside>
+     </section>
+
+     <!-- Slide 13: Basic speech capabilities and audio quality -->
+     <section class="slide" data-slide-id="evaluation-basic" aria-label="基本语音能力评估">
+       <div class="kicker">01 · Speech and audio quality</div>
+       <h2 class="page-title">基本语音能力与音频质量：可懂度、说话人相似度和自然度</h2>
+       <div class="eval-layout">
+         <div class="card soft"><div class="eyebrow">ASR</div><h3>LibriSpeech test-clean</h3><p>输入带参考转写的语音，比较模型输出文本与 reference 的 Word Error Rate。Moshi 的 streaming ASR 示例使用该 split。</p><span class="eval-tag">WER ↓</span></div>
+         <div class="card soft"><div class="eyebrow">TTS</div><h3>LibriSpeech test-clean 文本</h3><p>以测试集文本生成语音，再用固定的外部 ASR 转写生成结果，与原文本计算 WER。WER 同时受 TTS 可懂度和评测 ASR 影响。</p><span class="eval-tag">content WER ↓</span></div>
+         <div class="card soft"><div class="eyebrow">Voice clone</div><h3>held-out speaker pairs</h3><p>用未见过的 speaker prompt 与目标文本生成语音，与目标 speaker 的录音比较 speaker embedding 相似度。PersonaPlex 使用 WavLM-TDNN 的 cosine similarity；具体数据 split 随论文而变。</p><span class="eval-tag">speaker similarity ↑</span></div>
+         <div class="card soft"><div class="eyebrow">自然度与质量</div><h3>MOS / DMOS / MUSHRA</h3><p>从训练阶段未使用的对话样本（held-out dialogues）、Speech QA 回复或 codec 重建样本中抽取音频，由听众评价自然度、清晰度、说话人一致性和对话适切性。UTMOS、MOSNet 可作批量筛选，但不能替代人评。</p><span class="eval-tag">MOS ↑</span></div>
+       </div>
+       <div class="eval-source">参考：Moshi §5.7；LibriSpeech test-clean；PersonaPlex 的 voice-conditioned evaluation。</div>
+       <span class="page-no">13</span>
+       <aside class="notes"><h3>讲稿</h3><p>Moshi 把 streaming ASR 和 streaming TTS 都放到 LibriSpeech test-clean 上，用 WER 做可懂度评估。TTS 的 WER 不是直接从波形得到的，而是先由固定的外部 ASR 转写，因此它同时受生成语音可懂度和评测 ASR 影响。</p><p>voice clone 的目标是保持目标说话人的声学身份，主指标应是 speaker similarity，例如基于 speaker encoder 的 cosine similarity。它不能由 WER 代替，音频自然度还需要通过 MOS、DMOS、MUSHRA 或相应的自动代理指标单独报告。</p><p>这里的 held-out dialogues 指训练阶段没有用于更新模型参数、只在评测时使用的对话样本，用来避免把训练样本的记忆误当成生成质量。</p></aside>
+     </section>
+
+     <!-- Slide 14: Spoken QA -->
+     <section class="slide" data-slide-id="evaluation-qa" aria-label="Speech QA 评估">
+       <div class="kicker">02 · Speech QA</div>
+       <h2 class="page-title">Speech QA：分别评估 speech-to-text 与 speech-to-speech 的语义正确性</h2>
+       <table class="eval-table">
+         <thead><tr><th>数据集</th><th>输入与输出</th><th>评测方式</th></tr></thead>
+         <tbody>
+           <tr><td>Spoken Web Questions</td><td>Web Questions 的语音版本</td><td>把问题作为用户音频输入，评估模型答案的 accuracy；分别报告 speech-to-text 与 speech-to-speech。</td></tr>
+           <tr><td>Llama Questions</td><td>语音问题与答案</td><td>沿用数据集的答案判定，分别报告 speech-to-text 与 speech-to-speech 的准确率。</td></tr>
+           <tr><td>Audio TriviaQA</td><td>由 TriviaQA 问题合成的语音</td><td>用统一的文本归一化和答案匹配计算 accuracy，避免格式差异影响分数。</td></tr>
+           <tr><td>AlpacaEval</td><td>VoiceBench 的开放域语音对话</td><td>用 GPTScore 评价回答的适切性与合理性，并分别报告 speech-to-text 与 speech-to-speech；speech-to-speech 先由 Whisper-large-v3 转写。</td></tr>
+           <tr><td>开放域对话</td><td>Fisher 等多流对话 prompt</td><td>转写生成对话，用外部 language model 计算 transcript PPL，观察连贯性与语言质量。</td></tr>
+         </tbody>
+       </table>
+       <div class="aside-note" style="margin-top: 28px;"><strong>语义指标：</strong>答案任务报告 accuracy 或 GPTScore，开放域对话可报告 transcript PPL。speech-to-speech 还包含 TTS 与输出可懂度误差，因此不能和 speech-to-text 的分数直接等同。</div>
+       <div class="eval-source">参考：Moshi §5.5、§5.6；SALMONN-omni §5.2。两篇工作均使用 Web Questions、Llama Questions 与 TriviaQA 家族的语音评测。</div>
+       <span class="page-no">14</span>
+       <aside class="notes"><h3>讲稿</h3><p>Moshi 使用 Spoken Web Questions、Llama Questions，并将 TriviaQA 合成为语音版本。SALMONN-omni 也在 Llama Questions、Web Questions、TriviaQA 和 AlpacaEval 上区分 speech-to-text 与 speech-to-speech。</p><p>对于生成语音，先转写再判定答案会把输出语音可懂度纳入结果；因此 speech-to-speech 分数通常不能直接等同于纯文本或 speech-to-text 分数。</p></aside>
+     </section>
+
+     <!-- Slide 15: Response latency -->
+     <section class="slide" data-slide-id="evaluation-latency" aria-label="Speech QA 响应时间评估">
+       <div class="kicker">03 · Response latency</div>
+       <h2 class="page-title">响应时间：测首个可感知输出，而不是只测模型算完的时间</h2>
+       <div class="eval-layout">
+         <div class="card soft"><div class="eyebrow">数据</div><h3>与 Speech QA 共用输入</h3><p>在 Spoken Web Questions、Llama Questions、Audio TriviaQA 或固定对话 prompt 上，以 streaming 方式逐步送入语音，记录输入和输出的时间戳。</p></div>
+         <div class="card soft"><div class="eyebrow">基本测量</div><h3>Response latency</h3><p>从规定的输入事件开始，到模型首个可播放语音单元出现。应同时报告 mean/median/p95，而不是只报一个平均数。</p></div>
+         <div class="card soft"><div class="eyebrow">端到端口径</div><h3>固定系统边界</h3><p>说明是否包含音频采集、传输、encoder、LLM、synthesizer、vocoder、buffer 和播放设备。模型 latency 与用户实际听到的 latency 不是同一个量。</p></div>
+         <div class="card soft"><div class="eyebrow">overlap 场景</div><h3>stop latency + response latency</h3><p>用户打断时分别测模型停止当前回复的速度，以及结束重叠后重新开始回复的速度。前者从重叠开始计时，后者从重叠结束计时，都是 Full-Duplex-Bench v1.5 的核心指标。</p></div>
+       </div>
+       <div class="eval-source">注意：response latency 没有脱离输入协议的统一数字；不同起止点、chunk、硬件和缓冲策略会产生不可比结果。</div>
+       <span class="page-no">15</span>
+       <aside class="notes"><h3>讲稿</h3><p>Speech QA 可以提供固定的问题集合，但响应时间必须在流式运行中测量。需要明确“输入事件”是首个音频 chunk、问题结束，还是某个可检测的 turn boundary。</p><p>Full-Duplex-Bench v1.5 把 overlap 下的 stop latency 和 response latency 分开。前者测让位，后者测恢复。只报首包 latency 会掩盖模型是否能正确处理打断。</p></aside>
+     </section>
+
+     <!-- Slide 16: Full-Duplex-Bench -->
+     <section class="slide" data-slide-id="evaluation-fdb" aria-label="Full-Duplex-Bench 评估">
+       <div class="kicker">04 · Interaction benchmark</div>
+       <h2 class="page-title">Full-Duplex-Bench：把“会不会交互”拆成可复现的事件</h2>
+       <table class="eval-table">
+         <thead><tr><th>版本与数据</th><th>场景</th><th>主要指标</th></tr></thead>
+         <tbody>
+           <tr><td>v1：真实对话与合成刺激</td><td>pause handling、smooth turn-taking、backchannel、user interruption</td><td>Takeover Rate、turn-taking latency、backchannel frequency 与 human timing 的 JSD、interruption 的自动/LLM 评分。</td></tr>
+           <tr><td>v1.5：受控重叠场景</td><td>user interruption、backchannel、talking to others、background speech</td><td>行为标签 RESPOND/RESUME/UNCERTAIN、stop latency、response latency，以及 prosody、MOS 与 perceived speech quality。</td></tr>
+           <tr><td>v2：多轮动态对话</td><td>实时评测器与多轮任务</td><td>引入实时评测器与多轮任务，扩展到任务级的全双工交互评测。</td></tr>
+           <tr><td>v3：语流不流畅条件下的工具调用</td><td>真实语流不流畅现象（如停顿、重复或自我修正）下的工具调用</td><td>在 5 类语流不流畅现象上报告 tool-selection F1、argument accuracy、response quality、Pass@1、turn-taking 与 latency。</td></tr>
+         </tbody>
+       </table>
+       <div class="fdb-behavior-strip">
+         <div><strong>pause handling</strong><span>短暂停顿时保持倾听，不要过早抢话。</span></div>
+         <div><strong>backchannel</strong><span>在合适时机提供简短反馈，维持对话节奏。</span></div>
+         <div><strong>turn-taking</strong><span>在用户结束后自然接话，并控制轮次边界。</span></div>
+         <div><strong>interruption / overlap</strong><span>被打断时让位，并在重叠结束后恢复回应。</span></div>
+       </div>
+       <div class="eval-source">参考：Full-Duplex-Bench v1（arXiv:2503.04721）、v1.5（arXiv:2507.23159）及其开源评测仓库。</div>
+       <span class="page-no">17</span>
+       <aside class="notes"><h3>讲稿</h3><p>v1 用固定音频刺激评估四类基础行为。pause handling 关心用户短暂停顿时模型是否过早抢话；smooth turn-taking 关心用户结束后是否自然接话；backchannel 关心反馈语的时机和频率；user interruption 关心模型是否让位并正确处理新输入。</p><p>v1.5 将重点扩展到重叠语音，除了用户打断，还包括 backchannel、用户与他人交谈和环境背景语音。它把“停止”和“重新进入”拆成两种 latency，并增加 prosody 与感知质量分析。</p><p>v2 进入多轮动态对话和任务级评测；v3 进一步考察真实语流不流畅现象下的工具调用。这里的语流不流畅现象包括停顿、重复和自我修正等打断正常流畅性的说话现象。</p></aside>
+     </section>
+
+     <!-- Final Slide: Takeaway -->
+     <section class="slide" data-slide-id="takeaway" aria-label="总结">
+      <div class="kicker">Takeaway</div>
+      <div class="statement" style="margin-top: 26px; max-width: 1320px;">Take away</div>
+      <div class="takeaway-list">
+        <div class="takeaway-row"><div class="n">01</div><div><h3>Full-duplex SpeechLM 是边听边说的实时语音交互模型</h3><p>输出期间，用户输入仍参与当前推理与状态更新。</p></div></div>
+        <div class="takeaway-row"><div class="n">02</div><div><h3>codebook/embedding 各有不同</h3><p>codebook 需要LLM 见过 audio codec, embedding 则只需要将语音表示对齐到 LLM 的语义空间.</p></div></div>
+        <div class="takeaway-row"><div class="n">03</div><div><h3>训练模式: 文本->语音生成->对话能力</h3><p>从数据层面看,需要准备先学文本, 再学单人的语音生成, 最后学多人对话能力。</p></div></div>
+        <div class="takeaway-row"><div class="n">04</div><div><h3>评测分为语音能力、语义能力、响应时间与交互能力</h3><p>分别回答声音质量、答案正确性、输出时序和重叠处理四个问题，不能压成一个总分。</p></div></div>
+      </div>
+       <span class="page-no">18</span>
+      <aside class="notes"><h3>目的</h3><p>给出可迁移到后续论文阅读的三步框架。</p><h3>讲述要点</h3><ul><li>时间轴决定模型是否真正接收并利用并发输入，需区分通道复用与时分复用。</li><li>接口决定跨模块传递的表示对象：LLM 输入可以是 Mimi 多码本 token 或 continuous speech embedding，输出也可能是 codec token 或 hidden condition。</li><li>生成机制决定目标如何被预测或解码；autoregressive、diffusion 与 flow matching 不等于某一种表示形式。</li></ul><h3>转场</h3><p>结束。</p></aside>
+    </section>
+  </main>
+
+  <div id="notes-panel" aria-live="polite"></div>
+  <div id="overview" aria-label="幻灯片总览"></div>
+  <div id="controls" aria-label="演示控制">
+    <button id="prev" type="button" aria-label="上一页">←</button>
+    <span id="counter">01 / 12</span>
+    <button id="next" type="button" aria-label="下一页">→</button>
+    <button id="notes-toggle" type="button" aria-label="演讲备注">N</button>
+    <button id="overview-toggle" type="button" aria-label="总览">G</button>
+  </div>
+  <div id="progress"></div>
+
+  <script>
+    (() => {
+      // Narrative order: SpeechLM overview → input representations → time axis →
+      // core-model prediction / decoder → training strategy → evaluation → takeaway.
+      const narrativeOrder = [
+        'cover',
+        'fast-is-not-interactive',
+        'speechlm-architecture',
+        'moshi-mimi',
+        'salmonn-codec-free',
+        'duplex-forms',
+        'external-controller',
+        'internal-control',
+        'representation-axes',
+        'streaming-decoders',
+        'training-comparison',
+        'evaluation-overview',
+        'evaluation-basic',
+        'evaluation-qa',
+        'evaluation-latency',
+        'evaluation-fdb',
+        'takeaway'
+      ];
+      const slideStage = document.getElementById('stage');
+      const slideById = new Map([...slideStage.querySelectorAll('.slide')].map(slide => [slide.dataset.slideId, slide]));
+      narrativeOrder.forEach(id => { if (slideById.has(id)) slideStage.appendChild(slideById.get(id)); });
+      const slides = [...slideStage.querySelectorAll('.slide')];
+      slides.forEach((slide, i) => {
+        const pageNo = slide.querySelector('.page-no');
+        if (pageNo) pageNo.textContent = String(i + 1).padStart(2, '0');
+      });
+      const stage = slideStage;
+      const counter = document.getElementById('counter');
+      const progress = document.getElementById('progress');
+      const notesPanel = document.getElementById('notes-panel');
+      const overview = document.getElementById('overview');
+      let index = Math.max(0, Math.min(slides.length - 1, Number(location.hash.replace('#', '')) - 1 || 0));
+      let wheelLocked = false;
+
+      const fit = () => {
+        const scale = Math.min(innerWidth / 1600, innerHeight / 900);
+        stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+      };
+
+      const renderNotes = () => {
+        const notes = slides[index].querySelector('.notes');
+        notesPanel.innerHTML = notes ? notes.innerHTML : '<p>本页无备注。</p>';
+      };
+
+      const show = (nextIndex, updateHash = true) => {
+        index = Math.max(0, Math.min(slides.length - 1, nextIndex));
+        slides.forEach((slide, i) => slide.classList.toggle('active', i === index));
+        counter.textContent = `${String(index + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
+        progress.style.width = `${((index + 1) / slides.length) * 100}%`;
+        if (updateHash) history.replaceState(null, '', `#${index + 1}`);
+        renderNotes();
+      };
+
+      const toggleOverview = () => overview.classList.toggle('visible');
+      slides.forEach((slide, i) => {
+        const item = document.createElement('button');
+        item.className = 'overview-item';
+        item.type = 'button';
+        item.innerHTML = `<strong>${String(i + 1).padStart(2, '0')}</strong><span>${slide.getAttribute('aria-label') || slide.querySelector('h2,h1')?.textContent || ''}</span>`;
+        item.addEventListener('click', () => { show(i); overview.classList.remove('visible'); });
+        overview.appendChild(item);
+      });
+
+      document.getElementById('prev').addEventListener('click', () => show(index - 1));
+      document.getElementById('next').addEventListener('click', () => show(index + 1));
+      document.getElementById('notes-toggle').addEventListener('click', () => notesPanel.classList.toggle('visible'));
+      document.getElementById('overview-toggle').addEventListener('click', toggleOverview);
+
+      addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') show(index + 1);
+        if (event.key === 'ArrowLeft' || event.key === 'PageUp') show(index - 1);
+        if (event.key === 'Home') show(0);
+        if (event.key === 'End') show(slides.length - 1);
+        if (event.key.toLowerCase() === 'n') notesPanel.classList.toggle('visible');
+        if (event.key.toLowerCase() === 'g' || event.key === 'Escape') toggleOverview();
+      });
+
+      addEventListener('wheel', (event) => {
+        if (wheelLocked || Math.abs(event.deltaY) < 10) return;
+        wheelLocked = true;
+        show(index + (event.deltaY > 0 ? 1 : -1));
+        setTimeout(() => { wheelLocked = false; }, 420);
+      }, { passive: true });
+
+      let touchStart = null;
+      addEventListener('touchstart', (event) => { touchStart = event.changedTouches[0].clientX; }, { passive: true });
+      addEventListener('touchend', (event) => {
+        if (touchStart === null) return;
+        const delta = event.changedTouches[0].clientX - touchStart;
+        if (Math.abs(delta) > 60) show(index + (delta < 0 ? 1 : -1));
+        touchStart = null;
+      }, { passive: true });
+
+      addEventListener('resize', fit);
+      fit();
+      show(index, false);
+    })();
+  </script>
+</body>
+</html>
